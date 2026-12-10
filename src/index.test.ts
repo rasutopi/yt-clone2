@@ -1,10 +1,90 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { app } from './index';
+
+process.env.APP_USERNAME = 'test-user';
+process.env.APP_PASSWORD = 'test-password';
+process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+const { app } = await import('./index');
+
+const loginResponse = await app.request('/api/auth/login', {
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({
+    username: 'test-user',
+    password: 'test-password',
+    next: '/settings',
+  }),
+});
+const sessionCookie = loginResponse.headers.get('set-cookie')?.split(';')[0];
+
+async function authRequest(path: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  if (sessionCookie) headers.set('cookie', sessionCookie);
+  return app.request(path, { ...init, headers });
+}
+
+describe('site authentication', () => {
+  it('redirects unauthenticated pages and rejects unauthenticated API requests', async () => {
+    const pageResponse = await app.request('/settings');
+    const apiResponse = await app.request('/api/home');
+    const assetResponse = await app.request('/assets/app.js');
+    const loginPage = await app.request('/login?next=%2Fsettings');
+
+    assert.equal(pageResponse.status, 302);
+    assert.equal(pageResponse.headers.get('location'), '/login?next=%2Fsettings');
+    assert.equal(apiResponse.status, 401);
+    assert.equal(assetResponse.status, 302);
+    assert.equal(loginPage.status, 200);
+    assert.match(await loginPage.text(), /name="password"/);
+  });
+
+  it('issues a valid HttpOnly JWT cookie on successful login', async () => {
+    assert.equal(loginResponse.status, 303);
+    assert.equal(loginResponse.headers.get('location'), '/settings');
+    assert.match(loginResponse.headers.get('set-cookie') ?? '', /HttpOnly/);
+    assert.match(loginResponse.headers.get('set-cookie') ?? '', /SameSite=Strict/);
+    assert.equal((await authRequest('/api/video/short')).status, 400);
+  });
+
+  it('rejects invalid credentials and prevents external post-login redirects', async () => {
+    const invalidLogin = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        username: 'test-user',
+        password: 'wrong-password',
+        next: 'https://example.com',
+      }),
+    });
+
+    assert.equal(invalidLogin.status, 401);
+    assert.match(await invalidLogin.text(), /ユーザー名またはパスワードが正しくありません/);
+
+    const externalNextLogin = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        username: 'test-user',
+        password: 'test-password',
+        next: 'https://example.com',
+      }),
+    });
+    assert.equal(externalNextLogin.headers.get('location'), '/');
+  });
+
+  it('clears the session cookie on logout', async () => {
+    const response = await app.request('/api/auth/logout', { method: 'POST' });
+
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), '/login');
+    assert.match(response.headers.get('set-cookie') ?? '', /Max-Age=0/);
+  });
+});
 
 describe('GET /api/search', () => {
   it('requires a non-empty search query', async () => {
-    const response = await app.request('/api/search?q=%20%20');
+    const response = await authRequest('/api/search?q=%20%20');
 
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), {
@@ -14,7 +94,7 @@ describe('GET /api/search', () => {
 
   it('rejects queries longer than 100 characters', async () => {
     const query = 'a'.repeat(101);
-    const response = await app.request(`/api/search?q=${query}`);
+    const response = await authRequest(`/api/search?q=${query}`);
 
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), {
@@ -23,7 +103,7 @@ describe('GET /api/search', () => {
   });
 
   it('rejects unsupported filters before calling YouTube', async () => {
-    const response = await app.request('/api/search?q=music&type=unknown');
+    const response = await authRequest('/api/search?q=music&type=unknown');
 
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), {
@@ -34,12 +114,12 @@ describe('GET /api/search', () => {
 
 describe('public resource routes', () => {
   it('validates channel and playlist IDs', async () => {
-    const channelResponse = await app.request('/api/channel/not-a-channel');
-    const playlistResponse = await app.request('/api/playlist/short');
-    const relatedResponse = await app.request('/api/related/short');
-    const videoResponse = await app.request('/api/video/short');
-    const commentsResponse = await app.request('/api/comments/short');
-    const commentRepliesResponse = await app.request('/api/comments/short/invalid/replies');
+    const channelResponse = await authRequest('/api/channel/not-a-channel');
+    const playlistResponse = await authRequest('/api/playlist/short');
+    const relatedResponse = await authRequest('/api/related/short');
+    const videoResponse = await authRequest('/api/video/short');
+    const commentsResponse = await authRequest('/api/comments/short');
+    const commentRepliesResponse = await authRequest('/api/comments/short/invalid/replies');
 
     assert.equal(channelResponse.status, 400);
     assert.equal(playlistResponse.status, 400);
@@ -52,10 +132,10 @@ describe('public resource routes', () => {
 
 describe('continuation routes', () => {
   it('rejects unknown continuation cursors', async () => {
-    const homeResponse = await app.request('/api/home?cursor=unknown');
-    const searchResponse = await app.request('/api/search?cursor=unknown');
-    const commentsResponse = await app.request('/api/comments/vcJ8enqerNY?cursor=unknown');
-    const commentRepliesResponse = await app.request(
+    const homeResponse = await authRequest('/api/home?cursor=unknown');
+    const searchResponse = await authRequest('/api/search?cursor=unknown');
+    const commentsResponse = await authRequest('/api/comments/vcJ8enqerNY?cursor=unknown');
+    const commentRepliesResponse = await authRequest(
       '/api/comments/vcJ8enqerNY/Ugxxxxxxxxxxxxxxxxxxxxxx/replies?cursor=unknown',
     );
 
@@ -69,12 +149,12 @@ describe('continuation routes', () => {
 describe('server-rendered page routes', () => {
   it('returns server-rendered HTML for shareable YouTube-style paths', async () => {
     const responses = await Promise.all([
-      app.request('/watch?v=short'),
-      app.request('/channel/not-a-channel'),
-      app.request('/playlist?list=short'),
-      app.request('/results'),
-      app.request('/history'),
-      app.request('/settings'),
+      authRequest('/watch?v=short'),
+      authRequest('/channel/not-a-channel'),
+      authRequest('/playlist?list=short'),
+      authRequest('/results'),
+      authRequest('/history'),
+      authRequest('/settings'),
     ]);
 
     assert.deepEqual(responses.map((response) => response.status), [200, 200, 200, 200, 200, 200]);

@@ -1,11 +1,14 @@
 import { Hono, type Context } from 'hono';
 import { Innertube, YTNodes } from 'youtubei.js';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = new Hono();
+const sessionCookieName = 'yourtube_session';
+const sessionLifetimeSeconds = 8 * 60 * 60;
 let innertubePromise: ReturnType<typeof Innertube.create> | undefined;
 
 const searchTypes = ['video', 'channel', 'playlist'] as const;
@@ -14,6 +17,167 @@ const durations = ['all', 'under_three_mins', 'three_to_twenty_mins', 'over_twen
 const priorities = ['relevance', 'popularity'] as const;
 const pageSize = 24;
 const cursorLifetimeMs = 30 * 60 * 1000;
+
+interface AuthConfiguration {
+  username: string;
+  password: string;
+  jwtSecret: string;
+}
+
+function getAuthConfiguration(): AuthConfiguration | null {
+  const { APP_USERNAME, APP_PASSWORD, JWT_SECRET } = process.env;
+  if (!APP_USERNAME || !APP_PASSWORD || !JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) {
+    return null;
+  }
+  return { username: APP_USERNAME, password: APP_PASSWORD, jwtSecret: JWT_SECRET };
+}
+
+function safeEqual(left: string, right: string) {
+  return timingSafeEqual(
+    createHash('sha256').update(left).digest(),
+    createHash('sha256').update(right).digest(),
+  );
+}
+
+function signSession(username: string, secret: string) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    sub: username,
+    iat: now,
+    exp: now + sessionLifetimeSeconds,
+  })).toString('base64url');
+  const unsignedToken = `${header}.${payload}`;
+  const signature = createHmac('sha256', secret).update(unsignedToken).digest('base64url');
+  return `${unsignedToken}.${signature}`;
+}
+
+function isValidSession(token: string | undefined, config: AuthConfiguration) {
+  if (!token) return false;
+  const [headerPart, payloadPart, signaturePart, extraPart] = token.split('.');
+  if (!headerPart || !payloadPart || !signaturePart || extraPart !== undefined) return false;
+
+  const unsignedToken = `${headerPart}.${payloadPart}`;
+  const expectedSignature = createHmac('sha256', config.jwtSecret).update(unsignedToken).digest();
+  const receivedSignature = Buffer.from(signaturePart, 'base64url');
+  if (
+    receivedSignature.length !== expectedSignature.length ||
+    !timingSafeEqual(receivedSignature, expectedSignature)
+  ) {
+    return false;
+  }
+
+  try {
+    const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString('utf8')) as { alg?: unknown };
+    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as {
+      sub?: unknown;
+      exp?: unknown;
+    };
+    return header.alg === 'HS256'
+      && payload.sub === config.username
+      && typeof payload.exp === 'number'
+      && payload.exp > Math.floor(Date.now() / 1000);
+  } catch {
+    return false;
+  }
+}
+
+function getSessionToken(cookieHeader: string | undefined) {
+  const sessionCookie = cookieHeader
+    ?.split(';')
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(`${sessionCookieName}=`));
+  return sessionCookie?.slice(sessionCookieName.length + 1);
+}
+
+function getSafeNextPath(value: string | undefined) {
+  if (!value || value.includes('\\')) return '/';
+  const base = new URL('http://localhost');
+  try {
+    const destination = new URL(value, base);
+    return destination.origin === base.origin
+      ? `${destination.pathname}${destination.search}${destination.hash}`
+      : '/';
+  } catch {
+    return '/';
+  }
+}
+
+function getLoginHtml(nextPath: string, errorMessage = '') {
+  const error = errorMessage
+    ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>`
+    : '';
+  return `<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>ログイン - YourTube</title>
+    <style>
+      :root{color-scheme:dark;font-family:Arial,"Noto Sans JP",sans-serif;background:#0f0f0f;color:#f1f1f1}
+      *{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px}
+      main{width:min(100%,400px);padding:36px;border:1px solid #303030;border-radius:16px;background:#181818}
+      h1{margin:0 0 8px;font-size:26px}p{color:#aaa;line-height:1.6}
+      label{display:block;margin:20px 0 8px;font-size:14px}input{width:100%;padding:12px;border:1px solid #444;border-radius:8px;background:#0f0f0f;color:#f1f1f1;font:inherit}
+      button{width:100%;margin-top:24px;padding:12px;border:0;border-radius:8px;background:#ff0033;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+      .error{color:#ff8585}.brand{margin-bottom:28px;color:#ff0033;font-weight:700;letter-spacing:.04em}
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">▶ YourTube</div>
+      <h1>ログイン</h1>
+      <p>続けるにはユーザー名とパスワードを入力してください。</p>
+      ${error}
+      <form method="post" action="/api/auth/login">
+        <input type="hidden" name="next" value="${escapeHtml(nextPath)}">
+        <label for="username">ユーザー名</label>
+        <input id="username" name="username" type="text" autocomplete="username" required maxlength="256" autofocus>
+        <label for="password">パスワード</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+        <button type="submit">ログイン</button>
+      </form>
+    </main>
+  </body>
+</html>`;
+}
+
+function getSessionCookie(token: string, secure: boolean) {
+  return `${sessionCookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionLifetimeSeconds}${secure ? '; Secure' : ''}`;
+}
+
+const clearSessionCookie = `${sessionCookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+
+app.use('*', async (c, next) => {
+  const requestUrl = new URL(c.req.url);
+  if (
+    requestUrl.pathname === '/login'
+    || requestUrl.pathname === '/api/auth/login'
+    || requestUrl.pathname === '/api/auth/logout'
+  ) {
+    await next();
+    return;
+  }
+
+  const config = getAuthConfiguration();
+  if (!config) {
+    return c.text('Authentication is not configured. Set APP_USERNAME, APP_PASSWORD, and a 32-byte JWT_SECRET.', 503);
+  }
+
+  if (isValidSession(getSessionToken(c.req.header('cookie')), config)) {
+    await next();
+    return;
+  }
+
+  if (requestUrl.pathname.startsWith('/api/')) {
+    return c.json({ error: 'ログインが必要です。' }, 401);
+  }
+
+  if (getSessionToken(c.req.header('cookie'))) c.header('Set-Cookie', clearSessionCookie);
+  const currentPath = `${requestUrl.pathname}${requestUrl.search}`;
+  return c.redirect(`/login?next=${encodeURIComponent(currentPath)}`, 302);
+});
 
 interface PageBatch<T> {
   items: T[];
@@ -835,12 +999,53 @@ async function getAppHtml(state: SsrState) {
   return html;
 }
 
-async function fetchPageApi<T>(path: string): Promise<T> {
-  const response = await app.request(path);
+async function fetchPageApi<T>(path: string, cookie: string | undefined): Promise<T> {
+  const response = await app.request(path, { headers: cookie ? { cookie } : undefined });
   const payload = (await response.json()) as T & { error?: string };
   if (!response.ok) throw new Error(payload.error || 'ページのデータを取得できませんでした。');
   return payload;
 }
+
+app.get('/login', (c) => {
+  if (!getAuthConfiguration()) {
+    return c.text('Authentication is not configured. Set APP_USERNAME, APP_PASSWORD, and a 32-byte JWT_SECRET.', 503);
+  }
+  const nextPath = getSafeNextPath(c.req.query('next'));
+  c.header('Cache-Control', 'no-store');
+  return c.html(getLoginHtml(nextPath));
+});
+
+app.post('/api/auth/login', async (c) => {
+  const config = getAuthConfiguration();
+  if (!config) {
+    return c.text('Authentication is not configured. Set APP_USERNAME, APP_PASSWORD, and a 32-byte JWT_SECRET.', 503);
+  }
+
+  const form = await c.req.formData();
+  const username = String(form.get('username') ?? '');
+  const password = String(form.get('password') ?? '');
+  const nextPath = getSafeNextPath(String(form.get('next') ?? ''));
+  if (
+    username.length > 256
+    || password.length > 1024
+    || !safeEqual(username, config.username)
+    || !safeEqual(password, config.password)
+  ) {
+    c.status(401);
+    c.header('Cache-Control', 'no-store');
+    return c.html(getLoginHtml(nextPath, 'ユーザー名またはパスワードが正しくありません。'));
+  }
+
+  c.header('Set-Cookie', getSessionCookie(signSession(username, config.jwtSecret), process.env.NODE_ENV === 'production'));
+  c.header('Cache-Control', 'no-store');
+  return c.redirect(nextPath, 303);
+});
+
+app.post('/api/auth/logout', (c) => {
+  c.header('Set-Cookie', clearSessionCookie);
+  c.header('Cache-Control', 'no-store');
+  return c.redirect('/login', 303);
+});
 
 async function renderPage(c: Context, state: SsrState) {
   return c.html(await getAppHtml(state));
@@ -848,7 +1053,10 @@ async function renderPage(c: Context, state: SsrState) {
 
 app.get('/', async (c) => {
   try {
-    const page = await fetchPageApi<{ items: SsrItem[]; nextCursor: string | null }>('/api/home');
+    const page = await fetchPageApi<{ items: SsrItem[]; nextCursor: string | null }>(
+      '/api/home',
+      c.req.header('cookie'),
+    );
     return renderPage(c, {
       route: 'home',
       pageTitle: 'おすすめ動画',
@@ -877,9 +1085,14 @@ app.get('/watch', async (c) => {
   }
 
   try {
-    const videoResponse = await fetchPageApi<{ video: SsrVideo }>(`/api/video/${encodeURIComponent(videoId)}`);
+    const cookie = c.req.header('cookie');
+    const videoResponse = await fetchPageApi<{ video: SsrVideo }>(
+      `/api/video/${encodeURIComponent(videoId)}`,
+      cookie,
+    );
     const relatedPromise = fetchPageApi<{ items: SsrItem[]; nextCursor: string | null }>(
       `/api/related/${encodeURIComponent(videoId)}`,
+      cookie,
     ).then((page) => ({ ...page, error: '' })).catch((error: unknown) => {
       console.error('Could not render related videos server-side:', error);
       return {
@@ -893,7 +1106,7 @@ app.get('/watch', async (c) => {
           playlist: SsrPlaylistDetails;
           items: SsrItem[];
         nextCursor: string | null;
-        }>(`/api/playlist/${encodeURIComponent(playlistId)}`).catch((error: unknown) => {
+        }>(`/api/playlist/${encodeURIComponent(playlistId)}`, cookie).catch((error: unknown) => {
           console.error('Could not render playlist queue server-side:', error);
           return {
             playlist: { playlistId, title: '再生リスト' },
@@ -968,6 +1181,7 @@ app.get('/results', async (c) => {
     });
     const page = await fetchPageApi<{ type: string; items: SsrItem[]; nextCursor: string | null }>(
       `/api/search?${apiParams}`,
+      c.req.header('cookie'),
     );
     return renderPage(c, {
       route: 'results',
@@ -1016,7 +1230,7 @@ app.get('/channel/:id', async (c) => {
       channel: NonNullable<SsrState['channel']>;
       items: SsrItem[];
       nextCursor: string | null;
-    }>(`/api/channel/${encodeURIComponent(channelId)}`);
+    }>(`/api/channel/${encodeURIComponent(channelId)}`, c.req.header('cookie'));
     return renderPage(c, {
       route: 'channel',
       pageTitle: page.channel.title,
@@ -1048,7 +1262,7 @@ app.get('/playlist', async (c) => {
       playlist: NonNullable<SsrState['playlist']>;
       items: SsrItem[];
       nextCursor: string | null;
-    }>(`/api/playlist/${encodeURIComponent(playlistId)}`);
+    }>(`/api/playlist/${encodeURIComponent(playlistId)}`, c.req.header('cookie'));
     return renderPage(c, {
       route: 'playlist',
       pageTitle: page.playlist.title,
@@ -1743,7 +1957,11 @@ export { app };
 
 const port = Number(process.env.PORT ?? 3000);
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (
+  !('Bun' in globalThis)
+  && process.argv[1]
+  && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+) {
   createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);

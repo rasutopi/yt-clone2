@@ -173,6 +173,16 @@ input {
   text-align: right;
 }
 
+.logout-button {
+  flex: 0 0 auto;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
 .sidebar {
   position: fixed;
   z-index: 4;

@@ -20,8 +20,7 @@ YouTube.jsとHonoで作った、動画検索・再生用の独立したWebクラ
 - YouTubeプレイリストURLまたはIDからの直接オープン
 - 再生履歴のブラウザー内保存（最大100件、アカウント同期なし）
 
-ログインを必要とする機能や非公開コンテンツには対応していません。
-匿名利用時は、YouTubeのホームフィードが空の場合に人気検索をおすすめとして表示します。その場合、個人向けに最適化された推薦ではありません。
+サイト全体を環境変数で設定する単一アカウントで保護します。ログインセッションはHttpOnly/SameSite Cookieに保存したJWTで管理し、有効期限は8時間です。YouTubeへのログインや非公開コンテンツには対応していません。
 
 ## 開発
 
@@ -31,10 +30,18 @@ Node.js 20以降を使用する場合は、プロジェクトのルートで実�
 
 ```sh
 npm install
+```
+
+PowerShellでログイン情報とJWT署名鍵を設定して起動します。`JWT_SECRET` には `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` で生成した値を設定してください。
+
+```powershell
+$env:APP_USERNAME = "your-user"
+$env:APP_PASSWORD = "use-a-strong-password"
+$env:JWT_SECRET = "<生成した32バイト以上のランダム値>"
 npm run dev:node
 ```
 
-本番相当の起動には `npm run start:node` を使用します。
+本番相当の起動には `npm run start:node` を使用します。環境変数を設定せずに起動した場合は、サイトへのアクセスとログインが拒否されます。HTTPSの本番環境では `NODE_ENV=production` を設定するとセッションCookieに `Secure` 属性が付きます。
 
 ### Bun
 
@@ -45,7 +52,7 @@ bun install
 bun run dev
 ```
 
-ブラウザーで `http://localhost:3000` を開きます。ポートを変える場合は `PORT` 環境変数を設定してください。
+Bun起動時も同じ認証用環境変数が必要です。ブラウザーで `http://localhost:3000` を開きます。ポートを変える場合は `PORT` 環境変数を設定してください。
 
 ## 検証
 
