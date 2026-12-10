@@ -25,6 +25,19 @@ YouTube.jsとHonoで作った、動画検索・再生用の独立したWebクラ
 
 ## 開発
 
+### Node.js
+
+Node.js 20以降を使用する場合は、プロジェクトのルートで実行します。
+
+```sh
+npm install
+npm run dev:node
+```
+
+本番相当の起動には `npm run start:node` を使用します。
+
+### Bun
+
 Bunをインストールしたあと、プロジェクトのルートで実行します。
 
 ```sh
@@ -37,8 +50,8 @@ bun run dev
 ## 検証
 
 ```sh
-bun run typecheck
-bun test
+npm run typecheck
+npm test
 ```
 
 YouTubeの内部APIを利用しています。YouTubeおよび各チャンネルとは独立して運営されています。

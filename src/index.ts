@@ -1,5 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { Innertube, YTNodes } from 'youtubei.js';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const app = new Hono();
 let innertubePromise: ReturnType<typeof Innertube.create> | undefined;
@@ -754,9 +758,9 @@ async function getAppHtml(state: SsrState) {
     ['PLAYER', 'player'],
   ] as const;
   const [layout, ...fragments] = await Promise.all([
-    Bun.file(new URL('../public/index.html', import.meta.url)).text(),
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     ...templateParts.map(([, name]) =>
-      Bun.file(new URL(`../public/templates/${name}.html`, import.meta.url)).text(),
+      readFile(new URL(`../public/templates/${name}.html`, import.meta.url), 'utf8'),
     ),
   ]);
   let html = layout;
@@ -1070,17 +1074,17 @@ app.get('/settings', async (c) =>
 );
 
 app.get('/assets/app.css', async (c) => {
-  const css = await Bun.file(new URL('../public/app.css', import.meta.url)).text();
+  const css = await readFile(new URL('../public/app.css', import.meta.url), 'utf8');
   return c.body(css, 200, { 'Content-Type': 'text/css; charset=utf-8' });
 });
 
 app.get('/assets/app.js', async (c) => {
-  const js = await Bun.file(new URL('../public/app.js', import.meta.url)).text();
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   return c.body(js, 200, { 'Content-Type': 'text/javascript; charset=utf-8' });
 });
 
 app.get('/assets/favicon.svg', async (c) => {
-  const icon = await Bun.file(new URL('../public/favicon.svg', import.meta.url)).text();
+  const icon = await readFile(new URL('../public/favicon.svg', import.meta.url), 'utf8');
   return c.body(icon, 200, { 'Content-Type': 'image/svg+xml; charset=utf-8' });
 });
 
@@ -1737,7 +1741,39 @@ app.get('/api/playlist/:id', async (c) => {
 
 export { app };
 
+const port = Number(process.env.PORT ?? 3000);
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+      const body = request.method === 'GET' || request.method === 'HEAD'
+        ? undefined
+        : Buffer.from(await new Promise<Uint8Array>((resolveBody, rejectBody) => {
+            const chunks: Buffer[] = [];
+            request.on('data', (chunk: Buffer) => chunks.push(chunk));
+            request.on('end', () => resolveBody(Buffer.concat(chunks)));
+            request.on('error', rejectBody);
+          }));
+      const webRequest = new Request(url, {
+        method: request.method,
+        headers: request.headers as HeadersInit,
+        body,
+      });
+      const webResponse = await app.fetch(webRequest);
+      response.statusCode = webResponse.status;
+      webResponse.headers.forEach((value, name) => response.setHeader(name, value));
+      response.end(Buffer.from(await webResponse.arrayBuffer()));
+    } catch (error) {
+      console.error(error);
+      response.statusCode = 500;
+      response.end('Internal Server Error');
+    }
+  }).listen(port);
+  console.log(`Server started at http://localhost:${port}`);
+}
+
 export default {
-  port: Number(Bun.env.PORT ?? 3000),
+  port,
   fetch: app.fetch,
 };

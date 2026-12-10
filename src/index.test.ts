@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'bun:test';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import { app } from './index';
 
 describe('GET /api/search', () => {
   it('requires a non-empty search query', async () => {
     const response = await app.request('/api/search?q=%20%20');
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
       error: '検索キーワードを入力してください。',
     });
   });
@@ -15,8 +16,8 @@ describe('GET /api/search', () => {
     const query = 'a'.repeat(101);
     const response = await app.request(`/api/search?q=${query}`);
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
       error: '検索キーワードは100文字以内で入力してください。',
     });
   });
@@ -24,8 +25,8 @@ describe('GET /api/search', () => {
   it('rejects unsupported filters before calling YouTube', async () => {
     const response = await app.request('/api/search?q=music&type=unknown');
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
       error: '検索フィルターの値が不正です。',
     });
   });
@@ -40,12 +41,12 @@ describe('public resource routes', () => {
     const commentsResponse = await app.request('/api/comments/short');
     const commentRepliesResponse = await app.request('/api/comments/short/invalid/replies');
 
-    expect(channelResponse.status).toBe(400);
-    expect(playlistResponse.status).toBe(400);
-    expect(relatedResponse.status).toBe(400);
-    expect(videoResponse.status).toBe(400);
-    expect(commentsResponse.status).toBe(400);
-    expect(commentRepliesResponse.status).toBe(400);
+    assert.equal(channelResponse.status, 400);
+    assert.equal(playlistResponse.status, 400);
+    assert.equal(relatedResponse.status, 400);
+    assert.equal(videoResponse.status, 400);
+    assert.equal(commentsResponse.status, 400);
+    assert.equal(commentRepliesResponse.status, 400);
   });
 });
 
@@ -58,10 +59,10 @@ describe('continuation routes', () => {
       '/api/comments/vcJ8enqerNY/Ugxxxxxxxxxxxxxxxxxxxxxx/replies?cursor=unknown',
     );
 
-    expect(homeResponse.status).toBe(410);
-    expect(searchResponse.status).toBe(410);
-    expect(commentsResponse.status).toBe(410);
-    expect(commentRepliesResponse.status).toBe(410);
+    assert.equal(homeResponse.status, 410);
+    assert.equal(searchResponse.status, 410);
+    assert.equal(commentsResponse.status, 410);
+    assert.equal(commentRepliesResponse.status, 410);
   });
 });
 
@@ -76,19 +77,19 @@ describe('server-rendered page routes', () => {
       app.request('/settings'),
     ]);
 
-    expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    assert.deepEqual(responses.map((response) => response.status), [200, 200, 200, 200, 200, 200]);
     const watchHtml = await responses[0].text();
     const historyHtml = await responses[4].text();
     const settingsHtml = await responses[5].text();
-    expect(watchHtml.includes('有効な動画IDを指定してください。')).toBe(true);
-    expect(watchHtml.includes('{"route":"watch"')).toBe(true);
-    expect(historyHtml.includes('{"route":"history"')).toBe(true);
-    expect(settingsHtml.includes('{"route":"settings"')).toBe(true);
-    expect(settingsHtml.includes('youtube-nocookie.com')).toBe(true);
-    expect(settingsHtml.includes('<option value="low" selected>低画質（既定）</option>')).toBe(true);
-    expect(settingsHtml.includes('{{HEADER}}')).toBe(false);
-    expect(settingsHtml.includes('{{SIDEBAR}}')).toBe(false);
-    expect(settingsHtml.includes('{{SETTINGS_VIEW}}')).toBe(false);
-    expect(watchHtml.includes('{{INITIAL_STATE}}')).toBe(false);
+    assert.equal(watchHtml.includes('有効な動画IDを指定してください。'), true);
+    assert.equal(watchHtml.includes('{"route":"watch"'), true);
+    assert.equal(historyHtml.includes('{"route":"history"'), true);
+    assert.equal(settingsHtml.includes('{"route":"settings"'), true);
+    assert.equal(settingsHtml.includes('youtube-nocookie.com'), true);
+    assert.equal(settingsHtml.includes('<option value="low" selected>低画質（既定）</option>'), true);
+    assert.equal(settingsHtml.includes('{{HEADER}}'), false);
+    assert.equal(settingsHtml.includes('{{SIDEBAR}}'), false);
+    assert.equal(settingsHtml.includes('{{SETTINGS_VIEW}}'), false);
+    assert.equal(watchHtml.includes('{{INITIAL_STATE}}'), false);
   });
 });
