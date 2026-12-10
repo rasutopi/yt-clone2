@@ -1,0 +1,50 @@
+      <section class="feed-view" id="feed-view" aria-labelledby="results-title" {{FEED_HIDDEN}}>
+        <div class="feed-heading" aria-live="polite">
+          <h1 id="results-title">{{PAGE_TITLE}}</h1>
+          <span id="results-count" class="results-count">{{RESULTS_COUNT}}</span>
+          <button class="clear-history-button" id="clear-history" type="button" hidden>履歴を削除</button>
+        </div>
+        <div class="filter-toolbar" id="filter-toolbar" aria-label="検索フィルター" {{FILTER_HIDDEN}}>
+          <label class="filter-control">
+            <span>種類</span>
+            <select id="search-type">
+              <option value="video" {{TYPE_VIDEO_SELECTED}}>動画</option>
+              <option value="channel" {{TYPE_CHANNEL_SELECTED}}>チャンネル</option>
+              <option value="playlist" {{TYPE_PLAYLIST_SELECTED}}>プレイリスト</option>
+            </select>
+          </label>
+          <label class="filter-control">
+            <span>並び替え</span>
+            <select id="search-prioritize">
+              <option value="relevance" {{PRIORITIZE_RELEVANCE_SELECTED}}>関連度順</option>
+              <option value="popularity" {{PRIORITIZE_POPULARITY_SELECTED}}>人気順</option>
+            </select>
+          </label>
+          <label class="filter-control video-filter">
+            <span>アップロード日</span>
+            <select id="search-upload-date">
+              <option value="all" {{UPLOAD_ALL_SELECTED}}>指定なし</option>
+              <option value="today" {{UPLOAD_TODAY_SELECTED}}>今日</option>
+              <option value="week" {{UPLOAD_WEEK_SELECTED}}>今週</option>
+              <option value="month" {{UPLOAD_MONTH_SELECTED}}>今月</option>
+              <option value="year" {{UPLOAD_YEAR_SELECTED}}>今年</option>
+            </select>
+          </label>
+          <label class="filter-control video-filter">
+            <span>長さ</span>
+            <select id="search-duration">
+              <option value="all" {{DURATION_ALL_SELECTED}}>指定なし</option>
+              <option value="under_three_mins" {{DURATION_UNDER_SELECTED}}>3分未満</option>
+              <option value="three_to_twenty_mins" {{DURATION_MID_SELECTED}}>3〜20分</option>
+              <option value="over_twenty_mins" {{DURATION_OVER_SELECTED}}>20分以上</option>
+            </select>
+          </label>
+        </div>
+        <p id="status" class="status-message {{STATUS_CLASS}}" role="status">{{STATUS_TEXT}}</p>
+        <div id="results" class="video-grid">{{RESULTS_HTML}}</div>
+        <div id="load-more-region" class="load-more-region" hidden>
+          <p id="load-more-status" role="status"></p>
+          <button id="retry-load-more" type="button" hidden>もう一度読み込む</button>
+          <div id="load-more-sentinel" aria-hidden="true"></div>
+        </div>
+      </section>

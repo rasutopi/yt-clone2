@@ -1,0 +1,9 @@
+      <section class="entity-view" id="entity-view" {{ENTITY_HIDDEN}}>
+        <button class="back-button" id="back-to-feed" type="button" aria-label="戻る" title="戻る">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+        </button>
+        <p id="entity-status" class="status-message {{ENTITY_STATUS_CLASS}}" role="status">{{ENTITY_STATUS}}</p>
+        <div id="entity-content">{{ENTITY_HTML}}</div>
+      </section>

@@ -1,0 +1,20 @@
+      <section class="settings-view" id="settings-view" aria-labelledby="settings-heading" {{SETTINGS_HIDDEN}}>
+        <h1 id="settings-heading">設定</h1>
+        <section class="settings-card" aria-labelledby="playback-settings-heading">
+          <h2 id="playback-settings-heading">再生設定</h2>
+          <div class="settings-player">
+            <span>プレイヤー</span>
+            <strong>youtube-nocookie.com</strong>
+            <small>YouTubeの埋め込みプレイヤーを使用します。</small>
+          </div>
+          <label class="settings-quality" for="streaming-quality">
+            <span>画質</span>
+            <select id="streaming-quality">
+              <option value="low" selected>低画質（既定）</option>
+              <option value="high">高画質</option>
+            </select>
+          </label>
+          <p class="settings-help">画質はプレイヤーへの希望値です。動画や回線の状態によって、選択した画質が適用されない場合があります。</p>
+          <p id="settings-status" class="settings-status" role="status"></p>
+        </section>
+      </section>

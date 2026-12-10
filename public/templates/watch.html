@@ -1,0 +1,44 @@
+      <section class="watch-view" id="watch-view" aria-label="動画再生" {{WATCH_HIDDEN}}>
+        <div class="watch-main">
+          <button class="back-button" id="back-to-results" type="button" aria-label="戻る" title="戻る">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m15 18-6-6 6-6"></path>
+            </svg>
+          </button>
+          <div id="player-slot" class="player-slot" aria-hidden="true"></div>
+          <div id="player-meta" class="player-meta">
+            <h2>{{VIDEO_TITLE}}</h2>
+            <div class="watch-channel">{{VIDEO_CHANNEL}}</div>
+            <div class="video-description" id="video-description" {{DESCRIPTION_HIDDEN}}>
+              <div id="video-description-meta" class="video-description-meta">{{VIDEO_DESCRIPTION_META}}</div>
+              <p id="video-description-text">{{VIDEO_DESCRIPTION}}</p>
+              <button type="button" aria-expanded="false" {{DESCRIPTION_TOGGLE_HIDDEN}}>もっと見る</button>
+            </div>
+            <p id="history-status" class="history-status" role="status"></p>
+            <section id="comments-section" class="video-comments" aria-labelledby="comments-heading">
+              <div class="comments-heading">
+                <h3 id="comments-heading">コメント</h3>
+                <span id="comments-count"></span>
+              </div>
+              <p id="comments-status" class="related-message" role="status">コメントを読み込んでいます...</p>
+              <div id="comments-list" class="comments-list"></div>
+              <button id="comments-load-more" class="load-more-retry" type="button" hidden>コメントをさらに表示</button>
+            </section>
+          </div>
+        </div>
+        <aside class="watch-next" aria-label="関連動画">
+          <section id="watch-playlist-section" class="watch-playlist-section" {{PLAYLIST_SECTION_HIDDEN}}>
+            <h2><a id="watch-playlist-title" href="{{WATCH_PLAYLIST_HREF}}" data-playlist-id="{{WATCH_PLAYLIST_ID}}">{{WATCH_PLAYLIST_TITLE}}</a></h2>
+            <div id="watch-playlist" class="up-next-list">{{WATCH_PLAYLIST_HTML}}</div>
+            <p id="watch-playlist-status" class="related-message" role="status"></p>
+          </section>
+          <section class="watch-related-section">
+            <h2>関連動画</h2>
+            <div id="related-videos" class="up-next-list">{{RELATED_HTML}}</div>
+            <p id="related-load-more-status" class="related-message" role="status"></p>
+            <button id="retry-related" class="load-more-retry" type="button" {{RETRY_RELATED_HIDDEN}}>もう一度読み込む</button>
+            <div id="related-load-more-sentinel" aria-hidden="true"></div>
+          </section>
+          <p class="disclaimer">動画はYouTubeの埋め込みプレイヤーで再生されます。</p>
+        </aside>
+      </section>
